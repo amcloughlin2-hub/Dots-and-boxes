@@ -1,6 +1,6 @@
 // Offline support: the game's own files are cached on install and served
 // network-first (so updates show up), fonts are cached on first use.
-const CACHE = 'dots-and-boxes-v1';
+const CACHE = 'dots-and-boxes-v2';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

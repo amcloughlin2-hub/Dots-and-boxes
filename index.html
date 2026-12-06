@@ -86,6 +86,10 @@ h2{font:700 30px/1.1 Caveat,cursive;margin:18px 0 8px}
 .sync{font-size:13px;color:var(--soft);font-weight:700;margin:14px 0 0;text-align:center}
 .row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 select{min-height:40px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);padding:4px 8px;font-size:16px}
+.modal label{display:block;font-weight:800;font-size:14px;color:var(--soft);margin-top:10px}
+.modal label input{margin-top:4px;color:var(--ink)}
+.modal ol{padding-left:20px;margin:8px 0}.modal li{margin:4px 0}
+.modal a{color:var(--acc);font-weight:800}
 .modal textarea{width:100%;min-height:140px;font:13px/1.4 ui-monospace,Menlo,monospace;border:1.5px solid var(--line);border-radius:12px;padding:8px;background:var(--bg);color:var(--ink)}
 .empty{text-align:center;color:var(--soft);padding:24px 8px;font-weight:700}
 .modal{position:fixed;inset:0;background:rgba(10,14,22,.5);display:grid;place-items:center;padding:20px;z-index:10}
@@ -148,8 +152,11 @@ select{min-height:40px;border:1.5px solid var(--line);border-radius:10px;backgro
   <div class="stats" id="cards"></div>
   <h2>Recent games</h2>
   <div class="card"><ul class="hist" id="hist"></ul></div>
+  <div id="ghCard" hidden><h2>GitHub sync</h2>
+  <div class="card"><p style="margin:0 0 10px" id="ghState"></p>
+   <div class="acts" style="flex-wrap:wrap"><button class="btn sm" id="ghSetup">Set up sync</button><button class="btn sm" id="ghNow" hidden>Sync now</button><button class="btn sm" id="ghOff" hidden>Turn off</button></div></div></div>
   <h2>Back up &amp; restore</h2>
-  <div class="card"><p style="margin:0 0 10px">Stats live in this browser. Back them up now and then, or move them to another phone or browser.</p>
+  <div class="card"><p style="margin:0 0 10px">Copy your stats as text to keep somewhere safe, or load them on another phone or browser.</p>
    <div class="acts" style="flex-wrap:wrap"><button class="btn sm" id="backup">Back up stats</button><button class="btn sm" id="restore">Restore stats</button><button class="btn sm" id="reset">Reset all stats</button></div></div>
  </section>
  <p class="sync" id="sync">Stats are saved on this device.</p>
@@ -167,21 +174,70 @@ const PENS=['#1f5fd1','#d6332a','#1d8a4e','#8a3fc2','#e07a10','#0f8a95'];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const key=n=>n.trim().toLowerCase();
 const U=100,M=26;
-let S={players:{},history:[],updated:0};
-let G=null, view='setup', dbRef=null, chain=Promise.resolve(), sel=null, downDot=null;
+let G=null, view='setup', sel=null, downDot=null;
 let setup={count:2,size:5,names:['','','','','','']};
 
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const st=ls.get('dab-stats'); if(st&&st.players) S=st;
 const sv=ls.get('dab-setup'); if(sv&&sv.names) setup=Object.assign(setup,sv);
 G=ls.get('dab-game'); if(G&&G.done) G=null;
 
 const setSync=t=>$('#sync').textContent=t;
-function persist(){
- ls.set('dab-stats',S);
- if(!dbRef) return;
- const body=JSON.parse(JSON.stringify(S));
- chain=chain.then(()=>dbRef.set(body)).then(()=>setSync('Stats saved to your Claude account — they follow you across devices.'),()=>setSync('Couldn’t reach your account — stats saved on this device.'));
+
+/* ---------- stats data ----------
+   Stats are derived from the list of finished games plus a log of edits
+   (rename / remove / reset), so copies from different devices can be
+   merged by taking the union of both: nothing is lost or counted twice. */
+const F=['games','wins','ties','lines','boxes','bestGame','bestTurn'];
+const blank=()=>({v:2,games:[],edits:[],legacy:null,updated:0});
+const okGame=g=>g&&typeof g.id==='string'&&Array.isArray(g.res)&&Array.isArray(g.w);
+function fromAny(x){
+ if(!x||typeof x!=='object')return null;
+ if(x.v===2&&Array.isArray(x.games))return{v:2,games:x.games.filter(okGame),edits:Array.isArray(x.edits)?x.edits.filter(e=>e&&+e.t):[],legacy:x.legacy&&x.legacy.players?x.legacy:null,updated:+x.updated||0};
+ if(x.players&&typeof x.players==='object'){ // version 1: running totals per player
+  const t=+x.updated||Date.now(),players={};
+  for(const p of Object.values(x.players)){if(!p||typeof p.name!=='string')continue;const o={name:p.name,last:p.last||''};for(const k of F)o[k]=+p[k]||0;players[key(p.name)]=o}
+  return{v:2,games:(Array.isArray(x.history)?x.history:[]).filter(okGame).map(g=>Object.assign({},g,{legacy:true})),edits:[],legacy:{t,players},updated:t};
+ }
+ return null;
+}
+function merge(a,b){
+ if(!a)return b;if(!b)return a;
+ const gm=new Map();for(const g of a.games.concat(b.games)){const o=gm.get(g.id);if(!o||(g.legacy&&!o.legacy))gm.set(g.id,g)}
+ const em=new Map();for(const e of a.edits.concat(b.edits))em.set(`${e.t}|${e.type}|${e.from||e.key||''}`,e);
+ let legacy=a.legacy||b.legacy;
+ if(a.legacy&&b.legacy){legacy={t:Math.min(a.legacy.t,b.legacy.t),players:Object.assign({},a.legacy.players)};
+  for(const [k,p] of Object.entries(b.legacy.players)){const o=legacy.players[k];if(!o||p.games>o.games)legacy.players[k]=p}}
+ return{v:2,games:[...gm.values()].sort((x,y)=>x.date<y.date?1:x.date>y.date?-1:0),edits:[...em.values()].sort((x,y)=>x.t-y.t),legacy,updated:Math.max(a.updated||0,b.updated||0)};
+}
+const sig=x=>x?JSON.stringify([x.games.map(g=>g.id+(g.legacy?'L':'')),x.edits,x.legacy]):'';
+let D=fromAny(ls.get('dab-data'))||fromAny(ls.get('dab-stats'))||blank(), V={players:{},history:[]};
+function compute(){
+ const ed=D.edits,lastReset=Math.max(0,...ed.filter(e=>e.type==='reset').map(e=>e.t));
+ const walk=(name,t)=>{let n=name,gone=false;for(const e of ed){if(e.t<=t)continue;if(e.type==='rename'&&key(n)===e.from)n=e.to;else if(e.type==='remove'&&key(n)===e.key)gone=true}return{n,gone}};
+ const P={},get=n=>P[key(n)]||(P[key(n)]={name:n,games:0,wins:0,ties:0,lines:0,boxes:0,bestGame:0,bestTurn:0,last:''});
+ if(D.legacy&&D.legacy.t>=lastReset)for(const p of Object.values(D.legacy.players)){
+  const w=walk(p.name,D.legacy.t);if(w.gone)continue;const s=get(w.n);
+  for(const k of ['games','wins','ties','lines','boxes'])s[k]+=p[k];
+  s.bestGame=Math.max(s.bestGame,p.bestGame);s.bestTurn=Math.max(s.bestTurn,p.bestTurn);if(p.last>s.last)s.last=p.last;
+ }
+ const hist=[];
+ for(const g of D.games){
+  const t=Date.parse(g.date)||0;if(t<lastReset)continue;
+  const wk=new Set(g.w.map(key)),tie=g.w.length>1;
+  const res=g.res.map(r=>{const w=walk(r.name,t);return{name:w.n,gone:w.gone,boxes:+r.boxes||0,lines:+r.lines||0,best:+r.best||0,win:wk.has(key(r.name))}});
+  hist.push({date:g.date,n:g.n,res,tie});
+  if(g.legacy)continue;
+  for(const r of res){if(r.gone)continue;const s=get(r.name);
+   s.games++;s.lines+=r.lines;s.boxes+=r.boxes;s.bestGame=Math.max(s.bestGame,r.boxes);s.bestTurn=Math.max(s.bestTurn,r.best);
+   if(r.win)tie?s.ties++:s.wins++;if(g.date>s.last)s.last=g.date}
+ }
+ V={players:P,history:hist};
+}
+compute();
+function commit(){D.updated=Date.now();ls.set('dab-data',D);compute();sync()}
+function adopt(M){
+ const changed=sig(M)!==sig(D);D=M;ls.set('dab-data',D);
+ if(changed){compute();if(view==='stats')renderStats();if(view==='setup')renderKnown()}
 }
 const saveGame=()=>ls.set('dab-game',G);
 
@@ -221,7 +277,7 @@ function renderSetup(){
 }
 function renderKnown(){
  const used=new Set(setup.names.slice(0,setup.count).map(x=>key(x||'')));
- const known=Object.values(S.players).sort((a,b)=>(b.last||'').localeCompare(a.last||'')).filter(p=>!used.has(key(p.name)));
+ const known=Object.values(V.players).sort((a,b)=>(b.last||'').localeCompare(a.last||'')).filter(p=>!used.has(key(p.name)));
  $('#knownWrap').hidden=!known.length;
  $('#known').innerHTML=known.map(p=>`<button class="chip" data-k="${esc(p.name)}">+ ${esc(p.name)}</button>`).join('');
 }
@@ -241,7 +297,7 @@ $('#start').onclick=async()=>{
  const keys=names.map(key);
  if(new Set(keys).size!==keys.length){$('#err').textContent='Each player needs a different name.';return}
  setup.names=names.concat(setup.names.slice(setup.count));ls.set('dab-setup',setup);
- newGame(names.map((n,i)=>{const p=S.players[key(n)];return{name:p?p.name:n,color:PENS[i]}}),setup.size);
+ newGame(names.map((n,i)=>{const p=V.players[key(n)];return{name:p?p.name:n,color:PENS[i]}}),setup.size);
 };
 function newGame(players,n){
  sel=null;
@@ -284,14 +340,8 @@ function finish(){
  let run=0,prev=-1;
  for(const m of G.moves){per[m.p].lines++;run=m.p===prev?run+m.b.length:m.b.length;prev=m.p;per[m.p].best=Math.max(per[m.p].best,run)}
  const now=new Date().toISOString();
- G.players.forEach((pl,i)=>{
-  const k=key(pl.name);
-  const s=S.players[k]||(S.players[k]={name:pl.name,games:0,wins:0,ties:0,lines:0,boxes:0,bestGame:0,bestTurn:0,last:''});
-  s.games++;s.lines+=per[i].lines;s.boxes+=sc[i];s.bestGame=Math.max(s.bestGame,sc[i]);s.bestTurn=Math.max(s.bestTurn,per[i].best);s.last=now;
-  if(sc[i]===top){winners.length>1?s.ties++:s.wins++}
- });
- S.history.unshift({id:G.id,date:now,n:G.n,res:G.players.map((p,i)=>({name:p.name,boxes:sc[i],lines:per[i].lines})),w:winners});
- S.history=S.history.slice(0,50);S.updated=Date.now();persist();
+ D.games.unshift({id:G.id,date:now,n:G.n,res:G.players.map((p,i)=>({name:p.name,boxes:sc[i],lines:per[i].lines,best:per[i].best})),w:winners});
+ commit();
  const order=G.players.map((p,i)=>({p,s:sc[i]})).sort((a,b)=>b.s-a.s);
  const head=winners.length>1?`It’s a tie between ${winners.map(esc).join(' & ')}!`:`${esc(winners[0])} wins!`;
  setTimeout(async()=>{
@@ -371,7 +421,7 @@ bd.addEventListener('pointercancel',()=>downDot=null);
 
 /* ---------- stats ---------- */
 function renderStats(){
- const ps=Object.values(S.players),by=$('#sort').value;
+ const ps=Object.values(V.players),by=$('#sort').value;
  const rate=p=>p.games?p.wins/p.games:0;
  const val={wins:p=>p.wins+p.ties/100,rate,boxes:p=>p.boxes,lines:p=>p.lines,games:p=>p.games};
  ps.sort((a,b)=>val[by](b)-val[by](a)||b.games-a.games);
@@ -386,31 +436,31 @@ function renderStats(){
   </div>
   <div class="acts"><button class="btn sm" data-ren="${esc(key(p.name))}">Rename</button><button class="btn sm" data-del="${esc(key(p.name))}">Remove</button></div></div>`}).join('')
   :'<div class="card empty">No games finished yet. Play one and every player’s lines, boxes and wins will show up here.</div>';
- $('#hist').innerHTML=S.history.length?S.history.slice(0,20).map(h=>{
+ renderGh();
+ $('#hist').innerHTML=V.history.length?V.history.slice(0,20).map(h=>{
   const d=new Date(h.date);
-  return `<li><small>${d.toLocaleDateString(undefined,{day:'numeric',month:'short'})} ${d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})} · ${h.n}×${h.n} board</small>${h.res.slice().sort((a,b)=>b.boxes-a.boxes).map(r=>h.w.includes(r.name)?`<b>${esc(r.name)} ${r.boxes}</b>`:`${esc(r.name)} ${r.boxes}`).join(' · ')}${h.w.length>1?' <small style="display:inline">(tie)</small>':''}</li>`}).join('')
+  return `<li><small>${d.toLocaleDateString(undefined,{day:'numeric',month:'short'})} ${d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})} · ${h.n}×${h.n} board</small>${h.res.slice().sort((a,b)=>b.boxes-a.boxes).map(r=>r.win?`<b>${esc(r.name)} ${r.boxes}</b>`:`${esc(r.name)} ${r.boxes}`).join(' · ')}${h.tie?' <small style="display:inline">(tie)</small>':''}</li>`}).join('')
   :'<li class="empty">Finished games will be listed here.</li>';
 }
 $('#sort').onchange=renderStats;
 $('#cards').onclick=async e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.ren){
-  const k=b.dataset.ren,p=S.players[k];
+  const k=b.dataset.ren,p=V.players[k];if(!p)return;
   const nn=await modal('Rename player',`<p>New name for ${esc(p.name)}:</p>`,'Save',p.name);
-  if(nn==null||!nn.trim())return;const nk=key(nn);
-  if(nk!==k&&S.players[nk]){await modal('Name taken',`<p>There’s already a player called ${esc(S.players[nk].name)}.</p>`,'OK');return}
-  const old=p.name;p.name=nn.trim();delete S.players[k];S.players[nk]=p;
-  S.history.forEach(h=>{h.res.forEach(r=>{if(key(r.name)===k)r.name=p.name});h.w=h.w.map(w=>key(w)===k?p.name:w)});
-  setup.names=setup.names.map(x=>key(x||'')===k?p.name:x);ls.set('dab-setup',setup);
-  S.updated=Date.now();persist();renderStats();
+  if(nn==null||!nn.trim()||nn.trim()===p.name)return;const nk=key(nn);
+  if(nk!==k&&V.players[nk]){await modal('Name taken',`<p>There’s already a player called ${esc(V.players[nk].name)}.</p>`,'OK');return}
+  D.edits.push({t:Date.now(),type:'rename',from:k,to:nn.trim()});
+  setup.names=setup.names.map(x=>key(x||'')===k?nn.trim():x);ls.set('dab-setup',setup);
+  commit();renderStats();
  }else if(b.dataset.del){
-  const p=S.players[b.dataset.del];
+  const p=V.players[b.dataset.del];if(!p)return;
   if(!await modal('Remove player?',`<p>${esc(p.name)}’s stats will be deleted. Past games stay in the history.</p>`,'Remove'))return;
-  delete S.players[b.dataset.del];S.updated=Date.now();persist();renderStats();
+  D.edits.push({t:Date.now(),type:'remove',key:b.dataset.del});commit();renderStats();
  }
 };
 $('#backup').onclick=async()=>{
- const txt=JSON.stringify(Object.assign({app:'dots-and-boxes',v:1},S));
+ const txt=JSON.stringify(Object.assign({app:'dots-and-boxes'},D));
  const name=`dots-and-boxes-stats-${new Date().toLocaleDateString('en-CA')}.json`;
  let url='';if(!window.claude)try{url=URL.createObjectURL(new Blob([txt],{type:'application/json'}))}catch(e){}
  const p=modal('Back up stats',`<p>Copy this text somewhere safe (Notes, email to yourself), or save it as a file. Use <b>Restore stats</b> to load it back.</p><textarea id="bkOut" readonly></textarea><div class="acts" style="flex-wrap:wrap"><button class="btn sm" id="bkCopy">Copy</button>${url?`<a class="btn sm" id="bkFile" href="${url}" download="${name}">Save as file</a>`:''}</div><p class="err" id="bkMsg" style="color:var(--soft)"></p>`,null,null,'Close');
@@ -419,56 +469,132 @@ $('#backup').onclick=async()=>{
  await p;if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 $('#restore').onclick=async()=>{
- const p=modal('Restore stats','<p>Paste a backup below, or choose a backup file. This <b>replaces</b> the stats in this browser.</p><textarea id="bkIn" placeholder="Paste backup text here"></textarea><p style="margin:8px 0 0"><input type="file" id="bkPick" accept=".json,application/json,text/plain"></p><p class="err" id="bkErr"></p>','Restore');
+ const p=modal('Restore stats','<p>Paste a backup below, or choose a backup file. Games in the backup are added to the stats here; anything already here is kept and nothing is counted twice.</p><textarea id="bkIn" placeholder="Paste backup text here"></textarea><p style="margin:8px 0 0"><input type="file" id="bkPick" accept=".json,application/json,text/plain"></p><p class="err" id="bkErr"></p>','Restore');
  $('#bkPick').onchange=async e=>{const f=e.target.files[0];if(f)$('#bkIn').value=await f.text()};
  const ok=$('#mOk').onclick;
  $('#mOk').onclick=()=>{
-  try{const d=JSON.parse($('#bkIn').value);if(!d||typeof d.players!=='object')throw 0;
-   S={players:d.players,history:Array.isArray(d.history)?d.history:[],updated:Date.now()};
-   for(const [k,v] of Object.entries(S.players)){if(!v||typeof v.name!=='string')throw 0;
-    for(const f of ['games','wins','ties','lines','boxes','bestGame','bestTurn'])v[f]=+v[f]||0}
-   persist();ok();renderStats();
-  }catch(e){$('#bkErr').textContent='That doesn’t look like a Dots & Boxes backup.'}
+  let x=null;try{x=fromAny(JSON.parse($('#bkIn').value))}catch(e){}
+  if(!x){$('#bkErr').textContent='That doesn’t look like a Dots & Boxes backup.';return}
+  const M=merge(D,x);M.edits=M.edits.filter(e=>e.type!=='reset');D=M;commit();ok();renderStats();
  };
  await p;
 };
 $('#reset').onclick=async()=>{
- if(!await modal('Reset all stats?','<p>Every player’s stats and the game history will be cleared. This can’t be undone.</p>','Reset everything'))return;
- S={players:{},history:[],updated:Date.now()};persist();renderStats();
+ if(!await modal('Reset all stats?','<p>Every player’s stats and the game history will be cleared'+(GH?', here and in GitHub sync':'')+'. This can’t be undone.</p>','Reset everything'))return;
+ D.edits.push({t:Date.now(),type:'reset'});commit();renderStats();
 };
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden)modal.close(null)});
 
 show(G?'game':'setup');
 
-/* ---------- standalone web app: offline + keep storage ---------- */
+/* ---------- sync: GitHub (hosted) or Claude account ---------- */
 const inClaude=!!(window.claude&&window.claude.use);
+let GH=inClaude?null:ls.get('dab-gh'), ghState='', dbRef=null, dbState='', syncing=null, again=false;
+const ghApi=(p,opt={})=>fetch('https://api.github.com/repos/'+GH.repo+p,Object.assign({},opt,{cache:'no-store',headers:Object.assign({Accept:'application/vnd.github+json',Authorization:'Bearer '+GH.token},opt.body?{'Content-Type':'application/json'}:{})}));
+const b64e=t=>{const b=new TextEncoder().encode(t);let o='';for(let i=0;i<b.length;i+=0x8000)o+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(o)};
+const b64d=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+async function ghPull(){
+ const r=await ghApi('/contents/stats.json');
+ if(r.status===404)return{data:null,sha:null};if(!r.ok)throw r.status;
+ const j=await r.json();let data=null;try{data=fromAny(JSON.parse(b64d(j.content)))}catch(e){}
+ return{data,sha:j.sha};
+}
+async function ghPush(data,sha){
+ const body={message:'Update Dots & Boxes stats',content:b64e(JSON.stringify(data,null,1))};if(sha)body.sha=sha;
+ const r=await ghApi('/contents/stats.json',{method:'PUT',body:JSON.stringify(body)});if(!r.ok)throw r.status;
+}
+async function runSync(){
+ if(GH){
+  try{
+   for(let i=0;;i++){
+    const {data,sha}=await ghPull(),M=merge(D,data);adopt(M);
+    if(sig(M)===sig(data))break;
+    try{await ghPush(M,sha);break}catch(st){if((st!==409&&st!==422)||i>=3)throw st}
+   }
+   GH.last=Date.now();ls.set('dab-gh',GH);ghState='ok';
+  }catch(st){ghState=st===401?'auth':st===403?'perm':st===404?'missing':'offline'}
+ }
+ if(dbRef){
+  try{const snap=await dbRef.get(),r=snap.exists?fromAny(snap.data()):null,M=merge(D,r);adopt(M);
+   if(sig(M)!==sig(r))await dbRef.set(JSON.parse(JSON.stringify(M)));dbState='ok'}catch(e){dbState='err'}
+ }
+ showSync();
+}
+function sync(){
+ if(!GH&&!dbRef){showSync();return}
+ if(syncing){again=true;return}
+ if(GH)setSync('Syncing with GitHub…');
+ syncing=(async()=>{do{again=false;await runSync()}while(again)})().finally(()=>{syncing=null});
+}
+const GHMSG={auth:'GitHub didn’t accept the token (it may have expired). Update it with Change settings.',perm:'The token can’t write to the stats repo. Give it Contents: Read and write access.',missing:'Can’t find the stats repo. Check the name, and that the token has access to it.',offline:'Couldn’t reach GitHub. Stats are saved here and will sync next time you’re online.'};
+function showSync(){
+ if(GH){
+  const t=GH.last?new Date(GH.last).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):'';
+  setSync(ghState==='ok'?`Stats synced with GitHub at ${t}.`:GHMSG[ghState]||'Stats sync with GitHub.');
+ }else if(inClaude)setSync(dbState==='ok'?'Stats saved to your Claude account — they follow you across devices.':dbState==='err'?'Couldn’t reach your account — stats saved on this device.':'Stats are saved on this device.');
+ else{const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+  setSync(installed?'Stats are saved on this phone. Turn on GitHub sync (Stats tab) to back them up and share them between devices.'
+   :'Stats are saved in this browser. Tip: Share → Add to Home Screen so Safari never clears them.')}
+ if(view==='stats')renderGh();
+}
+function renderGh(){
+ $('#ghCard').hidden=inClaude;if(inClaude)return;
+ $('#ghState').textContent=GH?`On: syncing with the private repo ${GH.repo}. `+(ghState&&ghState!=='ok'?GHMSG[ghState]:'Every device you set up shares the same stats.')
+  :'Off. Turn it on to save your stats to a private GitHub repo, so they’re always backed up and shared by every device you set up.';
+ $('#ghSetup').textContent=GH?'Change settings':'Set up sync';$('#ghNow').hidden=$('#ghOff').hidden=!GH;
+}
+$('#ghNow').onclick=()=>sync();
+$('#ghOff').onclick=async()=>{
+ if(!await modal('Turn off GitHub sync?','<p>Stats stay on this device and in GitHub; this device just stops syncing and forgets the token.</p>','Turn off'))return;
+ GH=null;ghState='';ls.set('dab-gh',null);showSync();renderGh();
+};
+$('#ghSetup').onclick=async()=>{
+ const guess=GH?GH.repo:location.hostname.endsWith('.github.io')?location.hostname.split('.')[0]+'/dots-and-boxes-stats':'';
+ const p=modal('GitHub sync',`<p>Stats are saved to <b>stats.json</b> in a private GitHub repo. Every phone or browser you set up with the same repo shares the same stats.</p>
+ <ol><li>Have a <b>private</b> repo for the stats, e.g. <b>dots-and-boxes-stats</b>.</li>
+ <li>Create a token: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com → new fine-grained token</a>. Under <b>Repository access</b> choose <i>Only select repositories</i> and pick the stats repo. Under <b>Permissions → Repository permissions</b> set <b>Contents</b> to <i>Read and write</i>. Generate it and copy it.</li>
+ <li>Fill in both boxes below.</li></ol>
+ <label>Stats repo (owner/name)<input id="ghRepo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your-name/dots-and-boxes-stats"></label>
+ <label>Token<input id="ghTok" type="password" autocomplete="off" placeholder="${GH?'Leave blank to keep the current token':'github_pat_…'}"></label>
+ <p style="font-size:13px;color:var(--soft);margin:8px 0 0">The token is stored only on this device and is only sent to GitHub.</p>
+ <p class="err" id="ghErr"></p>`,'Save & sync');
+ $('#ghRepo').value=guess;
+ const ok=$('#mOk').onclick;
+ $('#mOk').onclick=async()=>{
+  const repo=$('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$|\/$/g,''),token=$('#ghTok').value.trim()||(GH&&GH.token)||'';
+  const err=t=>{$('#ghErr').textContent=t;$('#mOk').disabled=false;$('#mOk').textContent='Save & sync'};
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo))return err('Enter the repo as owner/name, e.g. your-name/dots-and-boxes-stats.');
+  if(!token)return err('Paste your token.');
+  $('#mOk').disabled=true;$('#mOk').textContent='Checking…';
+  const prev=GH;GH={repo,token};
+  try{
+   const r=await ghApi('');
+   if(r.status===401)throw 'GitHub didn’t accept that token. Check you copied all of it.';
+   if(!r.ok)throw 'Can’t see that repo. Check the name, and that the token has access to it.';
+   const j=await r.json();
+   if(!j.private)throw 'That repo is public, so anyone could read your stats. Make it private (repo Settings → Danger Zone → Change visibility) or use another repo.';
+  }catch(e){GH=prev;return err(typeof e==='string'?e:'Couldn’t reach GitHub. Check you’re online and try again.')}
+  ls.set('dab-gh',GH);ghState='';$('#mOk').disabled=false;$('#mOk').textContent='Save & sync';ok();sync();renderGh();
+ };
+ await p;
+};
+
 if(!inClaude){
  try{if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
- const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
- setSync(installed?'Stats are saved on this phone. Use Back up stats now and then to keep a copy.'
-  :'Stats are saved in this browser. Tip: Share → Add to Home Screen so Safari never clears them.');
-}
-
-/* ---------- sync to Claude account when available ---------- */
-(async()=>{
- if(!window.claude||!window.claude.use)return;
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&GH)sync()});
+ addEventListener('online',()=>{if(GH)sync()});
+ sync();
+}else (async()=>{
+ showSync();
  try{
   const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
   const uid=user&&await user.id();
   if(!db||!uid)return;
   dbRef=db.doc('data/users/'+uid+'/dots-and-boxes');
   setSync('Connecting to your Claude account…');
-  const t=setTimeout(()=>setSync('Couldn’t reach your account yet — stats saved on this device.'),10000);
-  const snap=await dbRef.get();clearTimeout(t);
-  const d=snap.exists?snap.data():null;
-  if(d&&d.players&&(d.updated||0)>=(S.updated||0)){
-   S=JSON.parse(JSON.stringify(d));if(!S.history)S.history=[];ls.set('dab-stats',S);
-   setSync('Stats saved to your Claude account — they follow you across devices.');
-   if(view==='stats')renderStats();if(view==='setup')renderSetup();
-  }else if(S.updated)persist();
-  else setSync('Stats saved to your Claude account — they follow you across devices.');
- }catch(e){dbRef=null;setSync('Stats saved on this device.')}
+  sync();
+ }catch(e){dbRef=null;showSync()}
 })();
 }
 </script>
