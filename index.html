@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f7f5ec">
+<title>Dots &amp; Boxes</title>
+<meta name="apple-mobile-web-app-title" content="Dots &amp; Boxes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Nunito:wght@500;700;800&display=swap">
+<style>
+/* VOICE: playful, pen-on-paper, a kitchen-table game.
+   IDEA: a page torn from a squared exercise book, each player a different biro.
+   PICTURE: the board itself, inked dots and lines, captured boxes signed with initials.
+   COLOUR and TYPE: paper white with faint blue squares, ink navy; pens blue/red/green/purple/orange/teal. Caveat + Nunito.
+   LAYOUT: modest header with tabs, then the board or setup in one column; stats as stacked cards. */
+:root{--bg:#f7f5ec;--grid:rgba(60,110,190,.13);--ink:#1d2433;--soft:#5b6476;--card:#fffefa;--line:#d9d5c7;--guide:rgba(29,36,51,.16);--acc:#1f5fd1;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#13171f;--grid:rgba(120,160,230,.08);--ink:#e8eaf0;--soft:#9aa3b5;--card:#1b2029;--line:#2e3542;--guide:rgba(232,234,240,.16);--acc:#6f9dff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#13171f;--grid:rgba(120,160,230,.08);--ink:#e8eaf0;--soft:#9aa3b5;--card:#1b2029;--line:#2e3542;--guide:rgba(232,234,240,.16);--acc:#6f9dff;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip;min-height:100vh;
+ background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);touch-action:manipulation}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.wrap{max-width:640px;margin:0 auto;padding:12px 16px 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+h1{font:700 40px/1.05 Caveat,cursive;margin:0}
+h2{font:700 30px/1.1 Caveat,cursive;margin:18px 0 8px}
+.tabs{display:flex;background:var(--card);border:1.5px solid var(--line);border-radius:999px;padding:3px}
+.tabs button{border:0;background:none;padding:8px 18px;border-radius:999px;font-weight:800;min-height:40px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.card{background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 2px 0 var(--line)}
+.lbl{font-weight:800;font-size:14px;color:var(--soft);margin:14px 0 6px}
+.lbl:first-child{margin-top:0}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1 1 0;min-width:48px;min-height:44px;border:1.5px solid var(--line);background:var(--bg);border-radius:12px;font-weight:800}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.prow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.pen{width:14px;height:36px;border-radius:7px;flex:none}
+.prow input{flex:1;font-size:16px;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1.5px dashed var(--line);background:none;border-radius:999px;padding:6px 12px;min-height:36px;font-weight:700;font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 20px;border-radius:14px;border:1.5px solid var(--ink);background:var(--card);font-weight:800}
+.btn.main{background:var(--ink);color:var(--bg);width:100%;font-size:18px;margin-top:16px}
+.btn.sm{min-height:40px;padding:6px 14px;font-size:14px;border-color:var(--line)}
+.err{color:#d6332a;font-weight:700;min-height:1.5em;margin:6px 0 0}
+.score{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px;margin-bottom:10px}
+.sc{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:6px 10px;transition:transform .2s}
+.sc b{display:block;font:700 30px/1 Caveat,cursive}
+.sc span{display:block;font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc.on{transform:translateY(-2px)}
+.turn{font:700 26px/1.2 Caveat,cursive;margin:2px 0 8px;text-align:center}
+.board{background:var(--card);border:3px solid var(--line);border-radius:18px;padding:4px;transition:border-color .25s;box-shadow:0 3px 0 var(--line)}
+.board svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
+.hint{text-align:center;color:var(--soft);font-weight:700;font-size:14px;margin:8px 0 0;min-height:1.5em}
+.pulse{animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{from{opacity:.35}to{opacity:1}}
+.bar{display:flex;gap:8px;justify-content:space-between;margin-top:12px;flex-wrap:wrap}
+.fresh{stroke-dasharray:100;animation:draw .28s ease-out}
+@keyframes draw{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){.fresh,.pulse{animation:none}.sc{transition:none}}
+.stats{display:grid;gap:10px}
+.pc{position:relative}
+.pc .top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pc .nm{font:700 30px/1.05 Caveat,cursive;overflow-wrap:anywhere}
+.pc .rank{font-weight:800;color:var(--soft);font-size:14px}
+.meter{height:10px;border-radius:5px;background:var(--bg);border:1px solid var(--line);overflow:hidden;margin:8px 0 4px}
+.meter i{display:block;height:100%;background:var(--acc)}
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 6px;margin-top:10px}
+.nums div{font-size:13px;color:var(--soft);font-weight:700;line-height:1.2}
+.nums b{display:block;font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums}
+@media(max-width:380px){.nums{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.acts{display:flex;gap:6px;margin-top:10px}
+.hist{list-style:none;margin:0;padding:0}
+.hist li{padding:10px 0;border-top:1px dashed var(--line);font-size:15px}
+.hist li:first-child{border-top:0}
+.hist small{color:var(--soft);font-weight:700;display:block}
+.sync{font-size:13px;color:var(--soft);font-weight:700;margin:14px 0 0;text-align:center}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+select{min-height:40px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);padding:4px 8px;font-size:16px}
+.modal textarea{width:100%;min-height:140px;font:13px/1.4 ui-monospace,Menlo,monospace;border:1.5px solid var(--line);border-radius:12px;padding:8px;background:var(--bg);color:var(--ink)}
+.empty{text-align:center;color:var(--soft);padding:24px 8px;font-weight:700}
+.modal{position:fixed;inset:0;background:rgba(10,14,22,.5);display:grid;place-items:center;padding:20px;z-index:10}
+.modal[hidden]{display:none}
+.modal .card{width:min(420px,100%);max-height:90vh;overflow:auto}
+.modal h3{font:700 34px/1.1 Caveat,cursive;margin:0 0 8px}
+.modal input{width:100%;font-size:16px;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg)}
+.mact{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.res{list-style:none;padding:0;margin:8px 0 0}
+.res li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-weight:800}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <header>
+  <h1>Dots &amp; Boxes</h1>
+  <nav class="tabs" aria-label="Sections">
+   <button id="tPlay" aria-pressed="true">Play</button>
+   <button id="tStats" aria-pressed="false">Stats</button>
+  </nav>
+ </header>
+
+ <section id="vSetup" hidden>
+  <div class="card">
+   <div id="resumeBox" hidden style="margin-bottom:14px"><button class="btn" id="resume" style="width:100%">Resume game in progress</button></div>
+   <div class="lbl">Number of players</div>
+   <div class="seg" id="cnt"></div>
+   <div class="lbl">Player names</div>
+   <div id="names"></div>
+   <div id="knownWrap" hidden>
+    <div class="lbl">Tap a past player to add them</div>
+    <div class="chips" id="known"></div>
+   </div>
+   <div class="lbl">Board size (boxes)</div>
+   <div class="seg" id="size"></div>
+   <p class="err" id="err" role="alert"></p>
+   <button class="btn main" id="start">Start game</button>
+  </div>
+ </section>
+
+ <section id="vGame" hidden>
+  <div class="score" id="score"></div>
+  <div class="turn" id="turn" aria-live="polite"></div>
+  <div class="board" id="boardBox"><svg id="board" role="img" aria-label="Game board. Tap a dot, then tap a neighbouring dot to draw a line."></svg></div>
+  <p class="hint" id="hint"></p>
+  <div class="bar">
+   <button class="btn sm" id="undo">Undo</button>
+   <button class="btn sm" id="quit">Quit game</button>
+  </div>
+ </section>
+
+ <section id="vStats" hidden>
+  <div class="row">
+   <h2 style="margin:4px 0">Player stats</h2>
+   <label>Sort <select id="sort">
+    <option value="wins">Wins</option><option value="rate">Win %</option><option value="boxes">Boxes</option><option value="lines">Lines</option><option value="games">Games</option>
+   </select></label>
+  </div>
+  <div class="stats" id="cards"></div>
+  <h2>Recent games</h2>
+  <div class="card"><ul class="hist" id="hist"></ul></div>
+  <h2>Back up &amp; restore</h2>
+  <div class="card"><p style="margin:0 0 10px">Stats live in this browser. Back them up now and then, or move them to another phone or browser.</p>
+   <div class="acts" style="flex-wrap:wrap"><button class="btn sm" id="backup">Back up stats</button><button class="btn sm" id="restore">Restore stats</button><button class="btn sm" id="reset">Reset all stats</button></div></div>
+ </section>
+ <p class="sync" id="sync">Stats are saved on this device.</p>
+</div>
+
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="mT">
+ <div class="card"><h3 id="mT"></h3><div id="mB"></div>
+  <div class="mact"><button class="btn sm" id="mNo">Cancel</button><button class="btn" id="mOk">OK</button></div></div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const PENS=['#1f5fd1','#d6332a','#1d8a4e','#8a3fc2','#e07a10','#0f8a95'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const key=n=>n.trim().toLowerCase();
+const U=100,M=26;
+let S={players:{},history:[],updated:0};
+let G=null, view='setup', dbRef=null, chain=Promise.resolve(), sel=null, downDot=null;
+let setup={count:2,size:5,names:['','','','','','']};
+
+const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const st=ls.get('dab-stats'); if(st&&st.players) S=st;
+const sv=ls.get('dab-setup'); if(sv&&sv.names) setup=Object.assign(setup,sv);
+G=ls.get('dab-game'); if(G&&G.done) G=null;
+
+const setSync=t=>$('#sync').textContent=t;
+function persist(){
+ ls.set('dab-stats',S);
+ if(!dbRef) return;
+ const body=JSON.parse(JSON.stringify(S));
+ chain=chain.then(()=>dbRef.set(body)).then(()=>setSync('Stats saved to your Claude account — they follow you across devices.'),()=>setSync('Couldn’t reach your account — stats saved on this device.'));
+}
+const saveGame=()=>ls.set('dab-game',G);
+
+/* ---------- modal ---------- */
+function modal(title,html,okLabel='OK',input,noLabel='Cancel'){
+ return new Promise(res=>{
+  $('#mT').textContent=title;$('#mB').innerHTML=html;$('#mOk').textContent=okLabel;
+  $('#mNo').hidden=noLabel==null;$('#mNo').textContent=noLabel||'';$('#mOk').hidden=okLabel==null;
+  if(input!=null){$('#mB').insertAdjacentHTML('beforeend','<input id="mIn" maxlength="24" autocomplete="off">');$('#mIn').value=input}
+  $('#modal').hidden=false;(input!=null?$('#mIn'):$('#mOk')).focus();
+  const done=v=>{$('#modal').hidden=true;$('#mOk').onclick=$('#mNo').onclick=null;res(v)};
+  $('#mOk').onclick=()=>done(input!=null?$('#mIn').value:true);
+  $('#mNo').onclick=()=>done(null);
+  modal.close=done;
+ });
+}
+
+/* ---------- views ---------- */
+function show(v){
+ view=v;
+ for(const [id,name] of [['#vSetup','setup'],['#vGame','game'],['#vStats','stats']]) $(id).hidden=v!==name;
+ $('#tPlay').setAttribute('aria-pressed',v!=='stats');$('#tStats').setAttribute('aria-pressed',v==='stats');
+ if(v==='setup') renderSetup(); if(v==='game') renderGame(); if(v==='stats') renderStats();
+ scrollTo(0,0);
+}
+$('#tPlay').onclick=()=>show(G&&!G.done?'game':'setup');
+$('#tStats').onclick=()=>show('stats');
+
+/* ---------- setup ---------- */
+function renderSetup(){
+ $('#resumeBox').hidden=!(G&&!G.done);
+ $('#cnt').innerHTML=[2,3,4,5,6].map(n=>`<button data-n="${n}" aria-pressed="${n===setup.count}">${n}</button>`).join('');
+ $('#size').innerHTML=[3,4,5,6,7,8].map(n=>`<button data-s="${n}" aria-pressed="${n===setup.size}">${n}×${n}</button>`).join('');
+ $('#names').innerHTML=Array.from({length:setup.count},(_,i)=>`<div class="prow"><span class="pen" style="background:${PENS[i]}"></span><input data-i="${i}" maxlength="24" placeholder="Player ${i+1}" value="${esc(setup.names[i]||'')}" autocomplete="off" aria-label="Player ${i+1} name"></div>`).join('');
+ renderKnown();
+ $('#err').textContent='';
+}
+function renderKnown(){
+ const used=new Set(setup.names.slice(0,setup.count).map(x=>key(x||'')));
+ const known=Object.values(S.players).sort((a,b)=>(b.last||'').localeCompare(a.last||'')).filter(p=>!used.has(key(p.name)));
+ $('#knownWrap').hidden=!known.length;
+ $('#known').innerHTML=known.map(p=>`<button class="chip" data-k="${esc(p.name)}">+ ${esc(p.name)}</button>`).join('');
+}
+$('#cnt').onclick=e=>{const b=e.target.closest('button');if(!b)return;setup.count=+b.dataset.n;renderSetup()};
+$('#size').onclick=e=>{const b=e.target.closest('button');if(!b)return;setup.size=+b.dataset.s;renderSetup()};
+$('#names').oninput=e=>{if(e.target.dataset.i!=null){setup.names[+e.target.dataset.i]=e.target.value;renderKnown()}};
+$('#known').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ let i=setup.names.slice(0,setup.count).findIndex(n=>!n||!n.trim());
+ if(i<0){if(setup.count<6){setup.count++;i=setup.count-1}else return}
+ setup.names[i]=b.dataset.k;renderSetup();
+};
+$('#resume').onclick=()=>show('game');
+$('#start').onclick=async()=>{
+ if(G&&!G.done&&G.moves.length&&!await modal('Start a new game?','<p>The game in progress will be abandoned and won’t count towards stats.</p>','Start new'))return;
+ const names=Array.from({length:setup.count},(_,i)=>(setup.names[i]||'').trim()||`Player ${i+1}`);
+ const keys=names.map(key);
+ if(new Set(keys).size!==keys.length){$('#err').textContent='Each player needs a different name.';return}
+ setup.names=names.concat(setup.names.slice(setup.count));ls.set('dab-setup',setup);
+ newGame(names.map((n,i)=>{const p=S.players[key(n)];return{name:p?p.name:n,color:PENS[i]}}),setup.size);
+};
+function newGame(players,n){
+ sel=null;
+ G={id:Date.now().toString(36),n,players,edges:{},boxes:{},moves:[],turn:0,done:false,start:new Date().toISOString()};
+ saveGame();show('game');
+}
+
+/* ---------- game logic ---------- */
+const boxEdges=(r,c)=>[`h${r}-${c}`,`h${r+1}-${c}`,`v${r}-${c}`,`v${r}-${c+1}`];
+function touching(e){
+ const t=e[0],[r,c]=e.slice(1).split('-').map(Number),n=G.n,out=[];
+ if(t==='h'){if(r>0)out.push([r-1,c]);if(r<n)out.push([r,c])}
+ else{if(c>0)out.push([r,c-1]);if(c<n)out.push([r,c])}
+ return out;
+}
+function play(e){
+ if(!G||G.done||G.edges[e]!=null)return;
+ const p=G.turn;G.edges[e]=p;
+ const got=touching(e).filter(([r,c])=>boxEdges(r,c).every(x=>G.edges[x]!=null)).map(([r,c])=>`${r}-${c}`);
+ got.forEach(k=>G.boxes[k]=p);
+ G.moves.push({e,p,b:got});
+ if(!got.length)G.turn=(p+1)%G.players.length;
+ if(Object.keys(G.boxes).length===G.n*G.n)finish();
+ saveGame();renderGame();
+}
+$('#undo').onclick=()=>{
+ if(!G||G.done||!G.moves.length)return;
+ sel=null;const m=G.moves.pop();delete G.edges[m.e];m.b.forEach(k=>delete G.boxes[k]);G.turn=m.p;saveGame();renderGame();
+};
+$('#quit').onclick=async()=>{
+ if(G&&G.moves.length&&!await modal('Quit this game?','<p>It won’t count towards anyone’s stats.</p>','Quit game'))return;
+ G=null;saveGame();show('setup');
+};
+const scores=()=>G.players.map((_,i)=>Object.values(G.boxes).filter(p=>p===i).length);
+
+function finish(){
+ G.done=true;
+ const sc=scores(),top=Math.max(...sc),winners=G.players.filter((_,i)=>sc[i]===top).map(p=>p.name);
+ const per=G.players.map(()=>({lines:0,best:0}));
+ let run=0,prev=-1;
+ for(const m of G.moves){per[m.p].lines++;run=m.p===prev?run+m.b.length:m.b.length;prev=m.p;per[m.p].best=Math.max(per[m.p].best,run)}
+ const now=new Date().toISOString();
+ G.players.forEach((pl,i)=>{
+  const k=key(pl.name);
+  const s=S.players[k]||(S.players[k]={name:pl.name,games:0,wins:0,ties:0,lines:0,boxes:0,bestGame:0,bestTurn:0,last:''});
+  s.games++;s.lines+=per[i].lines;s.boxes+=sc[i];s.bestGame=Math.max(s.bestGame,sc[i]);s.bestTurn=Math.max(s.bestTurn,per[i].best);s.last=now;
+  if(sc[i]===top){winners.length>1?s.ties++:s.wins++}
+ });
+ S.history.unshift({id:G.id,date:now,n:G.n,res:G.players.map((p,i)=>({name:p.name,boxes:sc[i],lines:per[i].lines})),w:winners});
+ S.history=S.history.slice(0,50);S.updated=Date.now();persist();
+ const order=G.players.map((p,i)=>({p,s:sc[i]})).sort((a,b)=>b.s-a.s);
+ const head=winners.length>1?`It’s a tie between ${winners.map(esc).join(' & ')}!`:`${esc(winners[0])} wins!`;
+ setTimeout(async()=>{
+  const go=await modal(winners.length>1?'Tie game':'Game over',`<p style="font-weight:800;margin:0">${head}</p><ul class="res">${order.map(o=>`<li><span style="color:${o.p.color}">${esc(o.p.name)}</span><span>${o.s} box${o.s===1?'':'es'}</span></li>`).join('')}</ul><div class="mact" style="justify-content:stretch"><button class="btn sm" data-go="stats">See stats</button><button class="btn sm" data-go="setup">New setup</button></div>`,'Play again',null,'Close');
+  if(go===true){const last=G;newGame(last.players.slice(1).concat(last.players[0]).map((p,i)=>({name:p.name,color:p.color})),last.n)}
+ },450);
+}
+$('#mB').onclick=e=>{const b=e.target.closest('[data-go]');if(!b)return;modal.close(null);G=null;saveGame();show(b.dataset.go)};
+
+/* ---------- board render ---------- */
+function renderGame(){
+ if(!G){show('setup');return}
+ const n=G.n,V=n*U+2*M,sc=scores(),cur=G.players[G.turn];
+ $('#score').innerHTML=G.players.map((p,i)=>`<div class="sc${i===G.turn&&!G.done?' on':''}" style="border-color:${i===G.turn&&!G.done?p.color:'var(--line)'}"><span style="color:${p.color}">${esc(p.name)}</span><b>${sc[i]}</b></div>`).join('');
+ $('#turn').innerHTML=G.done?'Game over':`<span style="color:${cur.color}">${esc(cur.name)}</span>’s turn`;
+ $('#boardBox').style.borderColor=G.done?'var(--line)':cur.color;
+ $('#undo').disabled=G.done||!G.moves.length;
+ const last=G.moves.length?G.moves[G.moves.length-1].e:null;
+ const xy=e=>{const t=e[0],[r,c]=e.slice(1).split('-').map(Number),x=M+c*U,y=M+r*U;return t==='h'?[x,y,x+U,y]:[x,y,x,y+U]};
+ let out='';
+ for(const [k,p] of Object.entries(G.boxes)){
+  const [r,c]=k.split('-').map(Number),col=G.players[p].color;
+  out+=`<rect x="${M+c*U+5}" y="${M+r*U+5}" width="${U-10}" height="${U-10}" rx="6" fill="${col}" fill-opacity=".16"/><text x="${M+c*U+U/2}" y="${M+r*U+U/2+20}" text-anchor="middle" font-family="Caveat,cursive" font-weight="700" font-size="58" fill="${col}">${esc(G.players[p].name.trim()[0].toUpperCase())}</text>`;
+ }
+ for(let r=0;r<=n;r++)for(let c=0;c<=n;c++){
+  for(const e of [c<n?`h${r}-${c}`:null,r<n?`v${r}-${c}`:null]){
+   if(!e)continue;const [x1,y1,x2,y2]=xy(e),p=G.edges[e];
+   out+=p==null?`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--guide)" stroke-width="3" stroke-dasharray="3 11" stroke-linecap="round"/>`
+    :`<line class="${e===last?'fresh':''}" pathLength="100" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${G.players[p].color}" stroke-width="11" stroke-linecap="round"/>`;
+  }
+ }
+ if(sel&&!G.done){
+  const [sr,sc]=sel,sx=M+sc*U,sy=M+sr*U;
+  for(const [r,c] of freeNbrs(sel)){const x=M+c*U,y=M+r*U;
+   out+=`<line x1="${sx}" y1="${sy}" x2="${x}" y2="${y}" stroke="${cur.color}" stroke-opacity=".45" stroke-width="7" stroke-dasharray="4 12" stroke-linecap="round"/><circle class="pulse" cx="${x}" cy="${y}" r="21" fill="${cur.color}" fill-opacity=".15" stroke="${cur.color}" stroke-width="4"/>`}
+  out+=`<circle cx="${sx}" cy="${sy}" r="24" fill="${cur.color}" fill-opacity=".28"/>`;
+ }
+ for(let r=0;r<=n;r++)for(let c=0;c<=n;c++){const on=sel&&!G.done&&sel[0]===r&&sel[1]===c;out+=`<circle cx="${M+c*U}" cy="${M+r*U}" r="${on?13:9}" fill="${on?cur.color:'var(--ink)'}"/>`}
+ $('#hint').textContent=G.done?'':sel?'Now tap a highlighted dot to finish the line (tap the same dot to cancel).':'Tap a dot to start a line, or drag from one dot to the next.';
+ const svg=$('#board');svg.setAttribute('viewBox',`0 0 ${V} ${V}`);svg.innerHTML=out;
+}
+function dotAt(ev){
+ const rc=$('#board').getBoundingClientRect(),n=G.n,V=n*U+2*M;
+ const gx=((ev.clientX-rc.left)/rc.width*V-M)/U,gy=((ev.clientY-rc.top)/rc.height*V-M)/U;
+ const r=Math.round(gy),c=Math.round(gx);
+ if(r<0||r>n||c<0||c>n||Math.hypot(gx-c,gy-r)>.45)return null;
+ return [r,c];
+}
+function edgeBetween([r1,c1],[r2,c2]){
+ if(r1===r2&&Math.abs(c1-c2)===1)return `h${r1}-${Math.min(c1,c2)}`;
+ if(c1===c2&&Math.abs(r1-r2)===1)return `v${Math.min(r1,r2)}-${c1}`;
+ return null;
+}
+function freeNbrs(d){
+ return [[-1,0],[1,0],[0,-1],[0,1]].map(([a,b])=>[d[0]+a,d[1]+b])
+  .filter(([r,c])=>r>=0&&r<=G.n&&c>=0&&c<=G.n&&G.edges[edgeBetween(d,[r,c])]==null);
+}
+const same=(a,b)=>a&&b&&a[0]===b[0]&&a[1]===b[1];
+function tapDot(d){
+ if(sel&&d){
+  const e=edgeBetween(sel,d);
+  if(e&&G.edges[e]==null){sel=null;play(e);return}
+  if(same(sel,d)){sel=null;renderGame();return}
+ }
+ sel=d&&freeNbrs(d).length?d:null;
+ renderGame();
+}
+const bd=$('#board');
+bd.addEventListener('pointerdown',ev=>{if(!G||G.done)return;ev.preventDefault();downDot=dotAt(ev)});
+bd.addEventListener('pointerup',ev=>{
+ if(!G||G.done)return;
+ const d=dotAt(ev),from=downDot;downDot=null;
+ if(from&&d&&!same(from,d)){const e=edgeBetween(from,d);if(e&&G.edges[e]==null){sel=null;play(e);return}}
+ tapDot(d);
+});
+bd.addEventListener('pointercancel',()=>downDot=null);
+
+/* ---------- stats ---------- */
+function renderStats(){
+ const ps=Object.values(S.players),by=$('#sort').value;
+ const rate=p=>p.games?p.wins/p.games:0;
+ const val={wins:p=>p.wins+p.ties/100,rate,boxes:p=>p.boxes,lines:p=>p.lines,games:p=>p.games};
+ ps.sort((a,b)=>val[by](b)-val[by](a)||b.games-a.games);
+ $('#cards').innerHTML=ps.length?ps.map((p,i)=>{
+  const losses=p.games-p.wins-p.ties,pc=Math.round(rate(p)*100);
+  return `<div class="card pc"><div class="top"><span class="nm">${esc(p.name)}</span><span class="rank">#${i+1} · ${pc}% wins</span></div>
+  <div class="meter" aria-hidden="true"><i style="width:${pc}%"></i></div>
+  <div class="nums">
+   <div><b>${p.games}</b>Played</div><div><b>${p.wins}</b>Won</div><div><b>${p.ties}</b>Tied</div><div><b>${losses}</b>Lost</div>
+   <div><b>${p.lines}</b>Lines drawn</div><div><b>${p.boxes}</b>Boxes</div><div><b>${p.games?(p.boxes/p.games).toFixed(1):'0'}</b>Boxes / game</div><div><b>${p.bestTurn}</b>Best chain</div>
+   <div><b>${p.bestGame}</b>Best game</div><div><b>${p.lines?(p.boxes/p.lines).toFixed(2):'0'}</b>Boxes / line</div>
+  </div>
+  <div class="acts"><button class="btn sm" data-ren="${esc(key(p.name))}">Rename</button><button class="btn sm" data-del="${esc(key(p.name))}">Remove</button></div></div>`}).join('')
+  :'<div class="card empty">No games finished yet. Play one and every player’s lines, boxes and wins will show up here.</div>';
+ $('#hist').innerHTML=S.history.length?S.history.slice(0,20).map(h=>{
+  const d=new Date(h.date);
+  return `<li><small>${d.toLocaleDateString(undefined,{day:'numeric',month:'short'})} ${d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})} · ${h.n}×${h.n} board</small>${h.res.slice().sort((a,b)=>b.boxes-a.boxes).map(r=>h.w.includes(r.name)?`<b>${esc(r.name)} ${r.boxes}</b>`:`${esc(r.name)} ${r.boxes}`).join(' · ')}${h.w.length>1?' <small style="display:inline">(tie)</small>':''}</li>`}).join('')
+  :'<li class="empty">Finished games will be listed here.</li>';
+}
+$('#sort').onchange=renderStats;
+$('#cards').onclick=async e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.ren){
+  const k=b.dataset.ren,p=S.players[k];
+  const nn=await modal('Rename player',`<p>New name for ${esc(p.name)}:</p>`,'Save',p.name);
+  if(nn==null||!nn.trim())return;const nk=key(nn);
+  if(nk!==k&&S.players[nk]){await modal('Name taken',`<p>There’s already a player called ${esc(S.players[nk].name)}.</p>`,'OK');return}
+  const old=p.name;p.name=nn.trim();delete S.players[k];S.players[nk]=p;
+  S.history.forEach(h=>{h.res.forEach(r=>{if(key(r.name)===k)r.name=p.name});h.w=h.w.map(w=>key(w)===k?p.name:w)});
+  setup.names=setup.names.map(x=>key(x||'')===k?p.name:x);ls.set('dab-setup',setup);
+  S.updated=Date.now();persist();renderStats();
+ }else if(b.dataset.del){
+  const p=S.players[b.dataset.del];
+  if(!await modal('Remove player?',`<p>${esc(p.name)}’s stats will be deleted. Past games stay in the history.</p>`,'Remove'))return;
+  delete S.players[b.dataset.del];S.updated=Date.now();persist();renderStats();
+ }
+};
+$('#backup').onclick=async()=>{
+ const txt=JSON.stringify(Object.assign({app:'dots-and-boxes',v:1},S));
+ const name=`dots-and-boxes-stats-${new Date().toLocaleDateString('en-CA')}.json`;
+ let url='';if(!window.claude)try{url=URL.createObjectURL(new Blob([txt],{type:'application/json'}))}catch(e){}
+ const p=modal('Back up stats',`<p>Copy this text somewhere safe (Notes, email to yourself), or save it as a file. Use <b>Restore stats</b> to load it back.</p><textarea id="bkOut" readonly></textarea><div class="acts" style="flex-wrap:wrap"><button class="btn sm" id="bkCopy">Copy</button>${url?`<a class="btn sm" id="bkFile" href="${url}" download="${name}">Save as file</a>`:''}</div><p class="err" id="bkMsg" style="color:var(--soft)"></p>`,null,null,'Close');
+ $('#bkOut').value=txt;
+ $('#bkCopy').onclick=async()=>{try{await navigator.clipboard.writeText(txt);$('#bkMsg').textContent='Copied.'}catch(e){$('#bkOut').focus();$('#bkOut').select();$('#bkMsg').textContent='Select all and copy the text above.'}};
+ await p;if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+$('#restore').onclick=async()=>{
+ const p=modal('Restore stats','<p>Paste a backup below, or choose a backup file. This <b>replaces</b> the stats in this browser.</p><textarea id="bkIn" placeholder="Paste backup text here"></textarea><p style="margin:8px 0 0"><input type="file" id="bkPick" accept=".json,application/json,text/plain"></p><p class="err" id="bkErr"></p>','Restore');
+ $('#bkPick').onchange=async e=>{const f=e.target.files[0];if(f)$('#bkIn').value=await f.text()};
+ const ok=$('#mOk').onclick;
+ $('#mOk').onclick=()=>{
+  try{const d=JSON.parse($('#bkIn').value);if(!d||typeof d.players!=='object')throw 0;
+   S={players:d.players,history:Array.isArray(d.history)?d.history:[],updated:Date.now()};
+   for(const [k,v] of Object.entries(S.players)){if(!v||typeof v.name!=='string')throw 0;
+    for(const f of ['games','wins','ties','lines','boxes','bestGame','bestTurn'])v[f]=+v[f]||0}
+   persist();ok();renderStats();
+  }catch(e){$('#bkErr').textContent='That doesn’t look like a Dots & Boxes backup.'}
+ };
+ await p;
+};
+$('#reset').onclick=async()=>{
+ if(!await modal('Reset all stats?','<p>Every player’s stats and the game history will be cleared. This can’t be undone.</p>','Reset everything'))return;
+ S={players:{},history:[],updated:Date.now()};persist();renderStats();
+};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#modal').hidden)modal.close(null)});
+
+show(G?'game':'setup');
+
+/* ---------- standalone web app: offline + keep storage ---------- */
+const inClaude=!!(window.claude&&window.claude.use);
+if(!inClaude){
+ try{if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+ try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+ const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+ setSync(installed?'Stats are saved on this phone. Use Back up stats now and then to keep a copy.'
+  :'Stats are saved in this browser. Tip: Share → Add to Home Screen so Safari never clears them.');
+}
+
+/* ---------- sync to Claude account when available ---------- */
+(async()=>{
+ if(!window.claude||!window.claude.use)return;
+ try{
+  const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
+  const uid=user&&await user.id();
+  if(!db||!uid)return;
+  dbRef=db.doc('data/users/'+uid+'/dots-and-boxes');
+  setSync('Connecting to your Claude account…');
+  const t=setTimeout(()=>setSync('Couldn’t reach your account yet — stats saved on this device.'),10000);
+  const snap=await dbRef.get();clearTimeout(t);
+  const d=snap.exists?snap.data():null;
+  if(d&&d.players&&(d.updated||0)>=(S.updated||0)){
+   S=JSON.parse(JSON.stringify(d));if(!S.history)S.history=[];ls.set('dab-stats',S);
+   setSync('Stats saved to your Claude account — they follow you across devices.');
+   if(view==='stats')renderStats();if(view==='setup')renderSetup();
+  }else if(S.updated)persist();
+  else setSync('Stats saved to your Claude account — they follow you across devices.');
+ }catch(e){dbRef=null;setSync('Stats saved on this device.')}
+})();
+}
+</script>
+</body>
+</html>
